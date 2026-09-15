@@ -11,12 +11,12 @@ public class AuthController(IAuthService authService) : ControllerBase
 {
     [HttpPost("register")]
     [AllowAnonymous]
-    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<AuthResponse>> Register(RegisterRequest request, CancellationToken ct)
+    public async Task<IActionResult> Register(RegisterRequest request, CancellationToken ct)
     {
-        var response = await authService.RegisterAsync(request, ct);
-        return response is null ? Conflict("Username already taken.") : Ok(response);
+        var registered = await authService.RegisterAsync(request, ct);
+        return registered ? Ok(new { message = "Registered successfully." }) : Conflict("Username already taken.");
     }
 
     [HttpPost("login")]

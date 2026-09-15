@@ -14,16 +14,17 @@ namespace BulkDataProcessingPlatform.Api.Services;
 public class AuthService(
     AppDbContext db,
     IPasswordHasher<User> hasher,
+    IAuditService audit,
     IConfiguration configuration) : IAuthService
 {
     private readonly IConfigurationSection _jwt = configuration.GetSection("Jwt");
 
-    public async Task<AuthResponse?> RegisterAsync(RegisterRequest request, CancellationToken ct)
+    public async Task<bool> RegisterAsync(RegisterRequest request, CancellationToken ct)
     {
         var username = request.Username.Trim();
 
         if (await db.Users.AnyAsync(u => u.Username == username, ct))
-            return null;
+            return false;
 
         var user = new User
         {
@@ -35,6 +36,7 @@ public class AuthService(
         user.CreatedBy = user.Id;
 
         db.Users.Add(user);
+        audit.Record(AuditAction.UserRegistered, user.Id, user.Username, null);
 
         try
         {
@@ -42,10 +44,10 @@ public class AuthService(
         }
         catch (DbUpdateException)
         {
-            return null;
+            return false;
         }
 
-        return CreateToken(user);
+        return true;
     }
 
     public async Task<AuthResponse?> LoginAsync(LoginRequest request, CancellationToken ct)
@@ -65,8 +67,10 @@ public class AuthService(
             user.PasswordHash = hasher.HashPassword(user, request.Password);
             user.UpdatedAt = DateTime.UtcNow;
             user.UpdatedBy = user.Id;
-            await db.SaveChangesAsync(ct);
         }
+
+        audit.Record(AuditAction.UserLoggedIn, user.Id, user.Username, null);
+        await db.SaveChangesAsync(ct);
 
         return CreateToken(user);
     }

@@ -43,6 +43,7 @@ ScaffoldingReadMe.txt
 ~$*
 *~
 CodeCoverage/
+uploads/
 
 # MSBuild Binary and Structured Log
 *.binlog
@@ -56,5 +57,4 @@ CodeCoverage/
 TestResult.xml
 nunit-*.xml
 
-# JetBrains Rider / IntelliJ
 .idea/
