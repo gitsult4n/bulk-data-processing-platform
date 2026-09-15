@@ -4,7 +4,6 @@ using Npgsql;
 
 namespace BulkDataProcessingPlatform.Api.Processing;
 
-// Runs N independent claim loops per instance. Every instance runs this; the DB decides who gets which job.
 public sealed class JobWorker(
     IServiceScopeFactory scopeFactory,
     IOptions<ProcessingOptions> options,

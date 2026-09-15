@@ -1,9 +1,7 @@
 namespace BulkDataProcessingPlatform.Api.Processing;
 
-// Status ints: Queued = 1, Running = 2, Failed = 4 (see JobStatus).
 internal static class JobSql
 {
-    // Claim one job atomically across all workers/replicas: Queued, or Running whose lease expired.
     public const string Claim = """
         UPDATE "Jobs" j
         SET "Status" = 2,
@@ -22,7 +20,6 @@ internal static class JobSql
         RETURNING j."Id";
         """;
 
-    // Running with expired lease and no attempts left → Failed.
     public const string SweepExhausted = """
         UPDATE "Jobs"
         SET "Status" = 4,
@@ -34,7 +31,6 @@ internal static class JobSql
         WHERE "Status" = 2 AND "LockedUntil" < now() AND "Attempt" >= @max;
         """;
 
-    // Fenced progress commit + lease heartbeat. Zero rows = we no longer own the job.
     public const string Progress = """
         UPDATE "Jobs"
         SET "CheckpointRow" = @row,
@@ -57,7 +53,6 @@ internal static class JobSql
         WHERE "Id" = @job AND "LockedBy" = @worker AND "Status" = 2;
         """;
 
-    // Transient failure or shutdown: give the job back to the queue (Attempt already counted by Claim).
     public const string Release = """
         UPDATE "Jobs"
         SET "Status" = 1,

@@ -14,9 +14,9 @@ internal static partial class RowValidator
     [GeneratedRegex(@"^\+?\d{7,15}$")]
     private static partial Regex PhoneRegex();
 
-    public static ColumnMap ParseHeader(string header)
+    public static ColumnMap ParseHeader(string[] header)
     {
-        var names = header.Split(',').Select(h => h.Trim().Trim('"').ToLowerInvariant()).ToArray();
+        var names = header.Select(h => h.Trim().Trim('"').ToLowerInvariant()).ToArray();
         int Find(params string[] aliases) => Array.FindIndex(names, aliases.Contains);
 
         var map = new ColumnMap(
@@ -32,15 +32,15 @@ internal static partial class RowValidator
         return map;
     }
 
-    public static bool TryParse(int rowNumber, string line, ColumnMap map, out ValidRow valid, out ErrorRow error)
+    public static bool TryParse(int rowNumber, RawRow row, ColumnMap map, out ValidRow valid, out ErrorRow error)
     {
         valid = default;
         error = default;
 
-        var cells = line.Split(',');
+        var cells = row.Cells;
         if (cells.Length != map.Count)
         {
-            error = new ErrorRow(rowNumber, $"COLUMN_COUNT: expected {map.Count} got {cells.Length}", Truncate(line));
+            error = new ErrorRow(rowNumber, $"COLUMN_COUNT: expected {map.Count} got {cells.Length}", Truncate(row.Raw));
             return false;
         }
 
@@ -63,7 +63,7 @@ internal static partial class RowValidator
 
         if (reasons.Count > 0)
         {
-            error = new ErrorRow(rowNumber, string.Join(";", reasons), Truncate(line));
+            error = new ErrorRow(rowNumber, string.Join(";", reasons), Truncate(row.Raw));
             return false;
         }
 

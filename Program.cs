@@ -16,8 +16,9 @@ using BulkDataProcessingPlatform.Api.Storage;
 using Microsoft.AspNetCore.Http.Features;
 using Npgsql;
 
-var builder = WebApplication.CreateBuilder(args);
+Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
+var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -60,7 +61,6 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 var app = builder.Build();
 
-// Migrate under a Postgres advisory lock so several instances starting together apply it once, then seed admin.
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -96,7 +96,6 @@ using (var scope = app.Services.CreateScope())
         }
         catch (DbUpdateException)
         {
-            // another instance seeded first; unique index on Username guarantees a single admin row
         }
     }
 

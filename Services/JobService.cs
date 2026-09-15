@@ -4,6 +4,7 @@ using BulkDataProcessingPlatform.Api.Data;
 using BulkDataProcessingPlatform.Api.Dtos.Jobs;
 using BulkDataProcessingPlatform.Api.Entities;
 using BulkDataProcessingPlatform.Api.Enums;
+using BulkDataProcessingPlatform.Api.Processing;
 using BulkDataProcessingPlatform.Api.Storage;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,8 +14,9 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobs, IAuditServic
 {
     public async Task<JobResponse> UploadAsync(IFormFile file, Caller caller, CancellationToken ct)
     {
-        var totalRows = await CountDataRowsAsync(file, ct);
-        var blobKey = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)) + ".csv";
+        var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+        var totalRows = await CountDataRowsAsync(file, extension, ct);
+        var blobKey = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)) + extension;
 
         await using (var stream = file.OpenReadStream())
             await blobs.PutAsync(blobKey, stream, ct);
@@ -172,13 +174,14 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobs, IAuditServic
     private IQueryable<Job> Visible(Caller caller) =>
         caller.IsAdmin ? db.Jobs : db.Jobs.Where(j => j.OwnerId == caller.UserId);
 
-    private static async Task<int> CountDataRowsAsync(IFormFile file, CancellationToken ct)
+    private static async Task<int> CountDataRowsAsync(IFormFile file, string extension, CancellationToken ct)
     {
-        using var reader = new StreamReader(file.OpenReadStream());
-        var lines = 0;
-        while (await reader.ReadLineAsync(ct) is not null)
-            lines++;
-        return Math.Max(0, lines - 1);
+        await using var stream = file.OpenReadStream();
+        using var reader = RowReaderFactory.Open(stream, extension);
+        var rows = -1;
+        while (await reader.ReadAsync(ct) is not null)
+            rows++;
+        return Math.Max(0, rows);
     }
 
     private static JobResponse ToResponse(Job j, string? ownerUsername, bool includeOwner)

@@ -2,6 +2,7 @@ using BulkDataProcessingPlatform.Api.Dtos.Jobs;
 using BulkDataProcessingPlatform.Api.Enums;
 using BulkDataProcessingPlatform.Api.Extensions;
 using BulkDataProcessingPlatform.Api.Options;
+using BulkDataProcessingPlatform.Api.Processing;
 using BulkDataProcessingPlatform.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -27,11 +28,18 @@ public class JobsController(IJobService jobs, IOptions<ProcessingOptions> option
             return BadRequest("File is empty.");
         if (file.Length > options.Value.MaxUploadBytes)
             return BadRequest("File too large.");
-        if (!file.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
-            return BadRequest("Only .csv files are accepted.");
+        if (!RowReaderFactory.IsSupported(file.FileName))
+            return BadRequest($"Only {string.Join(", ", RowReaderFactory.SupportedExtensions)} files are accepted.");
 
-        var job = await jobs.UploadAsync(file, Caller, ct);
-        return CreatedAtAction(nameof(Get), new { id = job.Id }, job);
+        try
+        {
+            var job = await jobs.UploadAsync(file, Caller, ct);
+            return CreatedAtAction(nameof(Get), new { id = job.Id }, job);
+        }
+        catch (JobFailedException ex)
+        {
+            return BadRequest(ex.Message);
+        }
     }
 
     [HttpPost("{id:guid}/start")]

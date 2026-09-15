@@ -47,7 +47,6 @@ public sealed class JobRunner(
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            // shutting down: hand the job back now instead of waiting for the lease to expire
             await ReleaseAsync(conn, job.Id, workerId, null, CancellationToken.None);
             throw;
         }
@@ -72,7 +71,6 @@ public sealed class JobRunner(
         }
     }
 
-    // Returns true when a cancel request was seen (job must end as Cancelled).
     private async Task<bool> ImportAsync(Job job, string workerId, NpgsqlConnection conn, CancellationToken ct)
     {
         Stream blob;
@@ -86,10 +84,10 @@ public sealed class JobRunner(
         }
 
         await using (blob)
-        using (var reader = new StreamReader(blob))
+        using (var reader = RowReaderFactory.Open(blob, Path.GetExtension(job.BlobKey)))
         {
-            var header = await reader.ReadLineAsync(ct) ?? throw new JobFailedException("File is empty.");
-            var map = RowValidator.ParseHeader(header);
+            var header = await reader.ReadAsync(ct) ?? throw new JobFailedException("File is empty.");
+            var map = RowValidator.ParseHeader(header.Cells);
 
             var valid = new List<ValidRow>(_opt.BatchSize);
             var errors = new List<ErrorRow>();
@@ -97,13 +95,13 @@ public sealed class JobRunner(
             var success = job.SuccessCount;
             var failure = job.FailureCount;
 
-            while (await reader.ReadLineAsync(ct) is { } line)
+            while (await reader.ReadAsync(ct) is { } row)
             {
                 rowNumber++;
-                if (rowNumber <= job.CheckpointRow) continue;   // already committed by a previous attempt
-                if (string.IsNullOrWhiteSpace(line)) continue;
+                if (rowNumber <= job.CheckpointRow) continue;
+                if (row.IsBlank) continue;
 
-                if (RowValidator.TryParse(rowNumber, line, map, out var validRow, out var errorRow))
+                if (RowValidator.TryParse(rowNumber, row, map, out var validRow, out var errorRow))
                 {
                     valid.Add(validRow);
                     success++;
@@ -130,7 +128,6 @@ public sealed class JobRunner(
         }
     }
 
-    // One transaction: customer rows + error rows + checkpoint/counts + lease heartbeat. Returns CancelRequested.
     private async Task<bool> CommitBatchAsync(Job job, string workerId, NpgsqlConnection conn,
         List<ValidRow> valid, List<ErrorRow> errors, int lastRow, int success, int failure, CancellationToken ct)
     {
@@ -181,7 +178,7 @@ public sealed class JobRunner(
 
         var result = await cmd.ExecuteScalarAsync(ct);
         if (result is not bool cancelRequested)
-            throw new LeaseLostException(job.Id);   // tx disposed without commit → rollback
+            throw new LeaseLostException(job.Id);
 
         await tx.CommitAsync(ct);
         return cancelRequested;
