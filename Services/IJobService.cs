@@ -1,17 +1,8 @@
 using BulkDataProcessingPlatform.Api.Dtos.Jobs;
 using BulkDataProcessingPlatform.Api.Entities;
+using BulkDataProcessingPlatform.Api.Enums;
 
 namespace BulkDataProcessingPlatform.Api.Services;
-
-public record Caller(Guid UserId, string Username, bool IsAdmin, string? Ip);
-
-public enum TransitionResult
-{
-    Done,
-    Accepted,
-    NotFound,
-    Conflict
-}
 
 public interface IJobService
 {

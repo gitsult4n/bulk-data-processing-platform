@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BulkDataProcessingPlatform.Api.Services;
 
-public sealed class JobService(AppDbContext db, IBlobStorage blobs, IAuditService audit) : IJobService
+public sealed class JobService(AppDbContext db, IBlobStorage blobStorage, IAuditService auditService) : IJobService
 {
     public async Task<JobResponse> UploadAsync(IFormFile file, Caller caller, CancellationToken ct)
     {
@@ -19,7 +19,7 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobs, IAuditServic
         var blobKey = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)) + extension;
 
         await using (var stream = file.OpenReadStream())
-            await blobs.PutAsync(blobKey, stream, ct);
+            await blobStorage.PutAsync(blobKey, stream, ct);
 
         var job = new Job
         {
@@ -32,7 +32,7 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobs, IAuditServic
         };
 
         db.Jobs.Add(job);
-        audit.Record(AuditAction.FileUploaded, caller.UserId, caller.Username, job.Id,
+        auditService.Record(AuditAction.FileUploaded, caller.UserId, caller.Username, job.Id,
             $"{job.OriginalFileName} ({file.Length} bytes, {totalRows} rows)", caller.Ip);
         await db.SaveChangesAsync(ct);
 
@@ -54,7 +54,7 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobs, IAuditServic
         if (affected == 0)
             return TransitionResult.Conflict;
 
-        audit.Record(AuditAction.JobStarted, caller.UserId, caller.Username, id, ip: caller.Ip);
+        auditService.Record(AuditAction.JobStarted, caller.UserId, caller.Username, id, ip: caller.Ip);
         await db.SaveChangesAsync(ct);
         return TransitionResult.Accepted;
     }
@@ -74,7 +74,7 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobs, IAuditServic
 
         if (cancelledNow == 1)
         {
-            audit.Record(AuditAction.JobCancelled, caller.UserId, caller.Username, id, "cancelled while queued", caller.Ip);
+            auditService.Record(AuditAction.JobCancelled, caller.UserId, caller.Username, id, "cancelled while queued", caller.Ip);
             await db.SaveChangesAsync(ct);
             return TransitionResult.Done;
         }
@@ -88,7 +88,7 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobs, IAuditServic
 
         if (requested == 1)
         {
-            audit.Record(AuditAction.JobCancelRequested, caller.UserId, caller.Username, id, ip: caller.Ip);
+            auditService.Record(AuditAction.JobCancelRequested, caller.UserId, caller.Username, id, ip: caller.Ip);
             await db.SaveChangesAsync(ct);
             return TransitionResult.Accepted;
         }
@@ -117,7 +117,7 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobs, IAuditServic
         if (affected == 0)
             return TransitionResult.Conflict;
 
-        audit.Record(AuditAction.JobRetried, caller.UserId, caller.Username, id, "resume from checkpoint", caller.Ip);
+        auditService.Record(AuditAction.JobRetried, caller.UserId, caller.Username, id, "resume from checkpoint", caller.Ip);
         await db.SaveChangesAsync(ct);
         return TransitionResult.Accepted;
     }
@@ -164,7 +164,7 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobs, IAuditServic
 
     public Task RecordReportDownloadAsync(Guid id, Caller caller, CancellationToken ct)
     {
-        audit.Record(AuditAction.ErrorReportDownloaded, caller.UserId, caller.Username, id, ip: caller.Ip);
+        auditService.Record(AuditAction.ErrorReportDownloaded, caller.UserId, caller.Username, id, ip: caller.Ip);
         return db.SaveChangesAsync(ct);
     }
 

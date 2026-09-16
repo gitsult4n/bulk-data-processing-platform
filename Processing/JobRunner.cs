@@ -12,7 +12,7 @@ namespace BulkDataProcessingPlatform.Api.Processing;
 
 public sealed class JobRunner(
     AppDbContext db,
-    IBlobStorage blobs,
+    IBlobStorage blobStorage,
     IOptions<ProcessingOptions> options,
     ILogger<JobRunner> logger) : IJobRunner
 {
@@ -76,7 +76,7 @@ public sealed class JobRunner(
         Stream blob;
         try
         {
-            blob = await blobs.OpenReadAsync(job.BlobKey, ct);
+            blob = await blobStorage.OpenReadAsync(job.BlobKey, ct);
         }
         catch (FileNotFoundException)
         {

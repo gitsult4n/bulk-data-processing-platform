@@ -1,4 +1,6 @@
+using BulkDataProcessingPlatform.Api.Data;
 using BulkDataProcessingPlatform.Api.Options;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Npgsql;
 
@@ -7,17 +9,14 @@ namespace BulkDataProcessingPlatform.Api.Processing;
 public sealed class JobWorker(
     IServiceScopeFactory scopeFactory,
     IOptions<ProcessingOptions> options,
-    IConfiguration configuration,
     ILogger<JobWorker> logger) : BackgroundService
 {
     private readonly ProcessingOptions _opt = options.Value;
-    private readonly string _connectionString = configuration.GetConnectionString("DefaultConnection")
-        ?? throw new InvalidOperationException("DefaultConnection is not configured.");
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var loops = Enumerable.Range(0, Math.Max(1, _opt.Workers))
-            .Select(i => LoopAsync($"{Environment.MachineName}-{i}-{Guid.NewGuid():N}"[..Math.Min(40, Environment.MachineName.Length + 36)], stoppingToken))
+            .Select(i => LoopAsync($"worker-{i}-{Guid.NewGuid():N}", stoppingToken))
             .ToList();
         return Task.WhenAll(loops);
     }
@@ -31,14 +30,14 @@ public sealed class JobWorker(
             Guid? jobId = null;
             try
             {
-                jobId = await ClaimAsync(workerId, ct);
+                using var scope = scopeFactory.CreateScope();
+                jobId = await ClaimAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), workerId, ct);
                 if (jobId is null)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(_opt.PollSeconds), ct);
                     continue;
                 }
 
-                using var scope = scopeFactory.CreateScope();
                 await scope.ServiceProvider.GetRequiredService<IJobRunner>().RunAsync(jobId.Value, workerId, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -56,23 +55,30 @@ public sealed class JobWorker(
         logger.LogInformation("Worker {Worker} stopped", workerId);
     }
 
-    private async Task<Guid?> ClaimAsync(string workerId, CancellationToken ct)
+    private async Task<Guid?> ClaimAsync(AppDbContext db, string workerId, CancellationToken ct)
     {
-        await using var conn = new NpgsqlConnection(_connectionString);
-        await conn.OpenAsync(ct);
+        var conn = (NpgsqlConnection)db.Database.GetDbConnection();
+        await db.Database.OpenConnectionAsync(ct);
 
-        await using (var sweep = new NpgsqlCommand(JobSql.SweepExhausted, conn))
+        try
         {
-            sweep.Parameters.AddWithValue("max", _opt.MaxAttempts);
-            await sweep.ExecuteNonQueryAsync(ct);
+            await using (var sweep = new NpgsqlCommand(JobSql.SweepExhausted, conn))
+            {
+                sweep.Parameters.AddWithValue("max", _opt.MaxAttempts);
+                await sweep.ExecuteNonQueryAsync(ct);
+            }
+
+            await using var claim = new NpgsqlCommand(JobSql.Claim, conn);
+            claim.Parameters.AddWithValue("worker", workerId);
+            claim.Parameters.AddWithValue("lease", (double)_opt.LeaseSeconds);
+            claim.Parameters.AddWithValue("max", _opt.MaxAttempts);
+
+            var result = await claim.ExecuteScalarAsync(ct);
+            return result is Guid id ? id : null;
         }
-
-        await using var claim = new NpgsqlCommand(JobSql.Claim, conn);
-        claim.Parameters.AddWithValue("worker", workerId);
-        claim.Parameters.AddWithValue("lease", (double)_opt.LeaseSeconds);
-        claim.Parameters.AddWithValue("max", _opt.MaxAttempts);
-
-        var result = await claim.ExecuteScalarAsync(ct);
-        return result is Guid id ? id : null;
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
     }
 }

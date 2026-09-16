@@ -3,7 +3,7 @@ using ExcelDataReader;
 
 namespace BulkDataProcessingPlatform.Api.Processing;
 
-internal sealed class ExcelRowReader : IRowReader
+public sealed class ExcelRowReader : IRowReader
 {
     private readonly IExcelDataReader _reader;
     private int _headerWidth = -1;

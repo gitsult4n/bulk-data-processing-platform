@@ -11,10 +11,10 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace BulkDataProcessingPlatform.Api.Services;
 
-public class AuthService(
+public sealed class AuthService(
     AppDbContext db,
     IPasswordHasher<User> hasher,
-    IAuditService audit,
+    IAuditService auditService,
     IConfiguration configuration) : IAuthService
 {
     private readonly IConfigurationSection _jwt = configuration.GetSection("Jwt");
@@ -36,7 +36,7 @@ public class AuthService(
         user.CreatedBy = user.Id;
 
         db.Users.Add(user);
-        audit.Record(AuditAction.UserRegistered, user.Id, user.Username, null);
+        auditService.Record(AuditAction.UserRegistered, user.Id, user.Username, null);
 
         try
         {
@@ -69,7 +69,7 @@ public class AuthService(
             user.UpdatedBy = user.Id;
         }
 
-        audit.Record(AuditAction.UserLoggedIn, user.Id, user.Username, null);
+        auditService.Record(AuditAction.UserLoggedIn, user.Id, user.Username, null);
         await db.SaveChangesAsync(ct);
 
         return CreateToken(user);

@@ -3,11 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace BulkDataProcessingPlatform.Api.Processing;
 
-internal readonly record struct ColumnMap(int Name, int Email, int Phone, int City, int Count);
-internal readonly record struct ValidRow(int RowNumber, string Name, string Email, string? Phone, string? City);
-internal readonly record struct ErrorRow(int RowNumber, string Reason, string RawLine);
-
-internal static partial class RowValidator
+public static partial class RowValidator
 {
     private const int MaxRawLine = 1000;
 

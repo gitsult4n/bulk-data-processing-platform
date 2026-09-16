@@ -1,20 +1,18 @@
 using System.Text;
-using BulkDataProcessingPlatform.Api;
+using System.Text.Json.Serialization;
 using BulkDataProcessingPlatform.Api.Data;
 using BulkDataProcessingPlatform.Api.Entities;
+using BulkDataProcessingPlatform.Api.Enums;
 using BulkDataProcessingPlatform.Api.OpenApi;
+using BulkDataProcessingPlatform.Api.Options;
+using BulkDataProcessingPlatform.Api.Processing;
 using BulkDataProcessingPlatform.Api.Services;
+using BulkDataProcessingPlatform.Api.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
-using System.Text.Json.Serialization;
-using BulkDataProcessingPlatform.Api.Enums;
-using BulkDataProcessingPlatform.Api.Options;
-using BulkDataProcessingPlatform.Api.Processing;
-using BulkDataProcessingPlatform.Api.Storage;
-using Microsoft.AspNetCore.Http.Features;
-using Npgsql;
 
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
@@ -38,7 +36,6 @@ builder.Services.AddScoped<IAuditService, AuditService>();
 builder.Services.AddScoped<IJobService, JobService>();
 builder.Services.AddScoped<IJobRunner, JobRunner>();
 builder.Services.AddHostedService<JobWorker>();
-builder.Services.AddHealthChecks();
 
 var jwt = builder.Configuration.GetSection("Jwt");
 var signingKey = jwt["Key"] ?? throw new InvalidOperationException("Jwt:Key is not configured.");
@@ -64,20 +61,7 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-        ?? throw new InvalidOperationException("DefaultConnection is not configured.");
-
-    await using (var lockConnection = new NpgsqlConnection(connectionString))
-    {
-        await lockConnection.OpenAsync();
-        await using (var acquire = new NpgsqlCommand("SELECT pg_advisory_lock(727001)", lockConnection))
-            await acquire.ExecuteNonQueryAsync();
-
-        await db.Database.MigrateAsync();
-
-        await using (var release = new NpgsqlCommand("SELECT pg_advisory_unlock(727001)", lockConnection))
-            await release.ExecuteNonQueryAsync();
-    }
+    await db.Database.MigrateAsync();
 
     var seed = builder.Configuration.GetSection("Seed");
     var adminUsername = seed["AdminUsername"];
@@ -90,13 +74,7 @@ using (var scope = app.Services.CreateScope())
         admin.PasswordHash = hasher.HashPassword(admin, adminPassword);
         admin.CreatedBy = admin.Id;
         db.Users.Add(admin);
-        try
-        {
-            await db.SaveChangesAsync();
-        }
-        catch (DbUpdateException)
-        {
-        }
+        await db.SaveChangesAsync();
     }
 
     await scope.ServiceProvider.GetRequiredService<IBlobStorage>().EnsureReadyAsync(CancellationToken.None);
@@ -113,8 +91,6 @@ if (app.Environment.IsDevelopment())
 app.UseAuthentication();
 
 app.UseAuthorization();
-
-app.MapHealthChecks("/health");
 
 app.MapControllers();
 

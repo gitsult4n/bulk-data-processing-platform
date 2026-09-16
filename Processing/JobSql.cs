@@ -1,6 +1,6 @@
 namespace BulkDataProcessingPlatform.Api.Processing;
 
-internal static class JobSql
+public static class JobSql
 {
     public const string Claim = """
         UPDATE "Jobs" j

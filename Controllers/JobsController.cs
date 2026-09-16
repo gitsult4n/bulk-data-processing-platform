@@ -13,7 +13,7 @@ namespace BulkDataProcessingPlatform.Api.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
-public class JobsController(IJobService jobs, IOptions<ProcessingOptions> options) : ControllerBase
+public class JobsController(IJobService jobService, IOptions<ProcessingOptions> options) : ControllerBase
 {
     private Caller Caller => new(User.GetUserId(), User.GetUsername(), User.IsAdmin(), HttpContext.Connection.RemoteIpAddress?.ToString());
 
@@ -33,7 +33,7 @@ public class JobsController(IJobService jobs, IOptions<ProcessingOptions> option
 
         try
         {
-            var job = await jobs.UploadAsync(file, Caller, ct);
+            var job = await jobService.UploadAsync(file, Caller, ct);
             return CreatedAtAction(nameof(Get), new { id = job.Id }, job);
         }
         catch (JobFailedException ex)
@@ -47,7 +47,7 @@ public class JobsController(IJobService jobs, IOptions<ProcessingOptions> option
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Start(Guid id, CancellationToken ct) =>
-        Map(await jobs.StartAsync(id, Caller, ct), "Job already started.");
+        Map(await jobService.StartAsync(id, Caller, ct), "Job already started.");
 
     [HttpPost("{id:guid}/cancel")]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -55,7 +55,7 @@ public class JobsController(IJobService jobs, IOptions<ProcessingOptions> option
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Cancel(Guid id, CancellationToken ct) =>
-        Map(await jobs.CancelAsync(id, Caller, ct), "Job is not queued or running.");
+        Map(await jobService.CancelAsync(id, Caller, ct), "Job is not queued or running.");
 
     [HttpPost("{id:guid}/retry")]
     [Authorize(Roles = nameof(Role.Admin))]
@@ -63,14 +63,14 @@ public class JobsController(IJobService jobs, IOptions<ProcessingOptions> option
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Retry(Guid id, CancellationToken ct) =>
-        Map(await jobs.RetryAsync(id, Caller, ct), "Only Failed or Cancelled jobs can be retried.");
+        Map(await jobService.RetryAsync(id, Caller, ct), "Only Failed or Cancelled jobs can be retried.");
 
     [HttpGet("{id:guid}")]
     [ProducesResponseType<JobResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<JobResponse>> Get(Guid id, CancellationToken ct)
     {
-        var job = await jobs.GetAsync(id, Caller, ct);
+        var job = await jobService.GetAsync(id, Caller, ct);
         return job is null ? NotFound() : Ok(job);
     }
 
@@ -78,7 +78,7 @@ public class JobsController(IJobService jobs, IOptions<ProcessingOptions> option
     [ProducesResponseType<PagedResponse<JobResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedResponse<JobResponse>>> List(
         [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default) =>
-        Ok(await jobs.ListAsync(Caller, page, pageSize, ct));
+        Ok(await jobService.ListAsync(Caller, page, pageSize, ct));
 
     [HttpGet("{id:guid}/errors")]
     [Produces("text/csv")]
@@ -86,20 +86,20 @@ public class JobsController(IJobService jobs, IOptions<ProcessingOptions> option
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task Errors(Guid id, CancellationToken ct)
     {
-        if (!await jobs.ExistsForAsync(id, Caller, ct))
+        if (!await jobService.ExistsForAsync(id, Caller, ct))
         {
             Response.StatusCode = StatusCodes.Status404NotFound;
             return;
         }
 
-        await jobs.RecordReportDownloadAsync(id, Caller, ct);
+        await jobService.RecordReportDownloadAsync(id, Caller, ct);
 
         Response.ContentType = "text/csv";
         Response.Headers.ContentDisposition = $"attachment; filename=\"job-{id}-errors.csv\"";
 
         await using var writer = new StreamWriter(Response.Body);
         await writer.WriteLineAsync("row_number,reason,raw");
-        await foreach (var e in jobs.StreamErrorsAsync(id, ct).WithCancellation(ct))
+        await foreach (var e in jobService.StreamErrorsAsync(id, ct).WithCancellation(ct))
             await writer.WriteLineAsync($"{e.RowNumber},{Csv(e.Reason)},{Csv(e.RawLine)}");
     }
 
