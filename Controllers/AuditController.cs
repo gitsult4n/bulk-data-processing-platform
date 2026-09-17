@@ -10,15 +10,10 @@ namespace BulkDataProcessingPlatform.Api.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [Authorize(Roles = nameof(Role.Admin))]
-public class AuditController(IAuditService auditService) : ControllerBase
+public class AuditController(AuditService audit) : ControllerBase
 {
     [HttpGet]
-    [ProducesResponseType<PagedResponse<AuditLogResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedResponse<AuditLogResponse>>> List(
-        [FromQuery] Guid? jobId,
-        [FromQuery] Guid? actorId,
-        [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 50,
-        CancellationToken ct = default) =>
-        Ok(await auditService.ListAsync(jobId, actorId, page, pageSize, ct));
+        [FromQuery] Guid? jobId, [FromQuery] Guid? actorId, [FromQuery] int page = 1, [FromQuery] int pageSize = 50, CancellationToken ct = default) =>
+        Ok(await audit.ListAsync(jobId, actorId, page, pageSize, ct));
 }

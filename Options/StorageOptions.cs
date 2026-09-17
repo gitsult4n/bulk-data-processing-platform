@@ -1,6 +1,0 @@
-namespace BulkDataProcessingPlatform.Api.Options;
-
-public sealed class StorageOptions
-{
-    public string LocalPath { get; set; } = "uploads";
-}

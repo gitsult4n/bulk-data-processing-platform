@@ -14,8 +14,8 @@ namespace BulkDataProcessingPlatform.Api.Services;
 public sealed class AuthService(
     AppDbContext db,
     IPasswordHasher<User> hasher,
-    IAuditService auditService,
-    IConfiguration configuration) : IAuthService
+    AuditService auditService,
+    IConfiguration configuration)
 {
     private readonly IConfigurationSection _jwt = configuration.GetSection("Jwt");
 

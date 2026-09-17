@@ -5,21 +5,27 @@ using BulkDataProcessingPlatform.Api.Dtos.Jobs;
 using BulkDataProcessingPlatform.Api.Entities;
 using BulkDataProcessingPlatform.Api.Enums;
 using BulkDataProcessingPlatform.Api.Processing;
-using BulkDataProcessingPlatform.Api.Storage;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace BulkDataProcessingPlatform.Api.Services;
 
-public sealed class JobService(AppDbContext db, IBlobStorage blobStorage, IAuditService auditService) : IJobService
+public sealed class JobService(AppDbContext db, FileStorage storage, AuditService audit, IOptions<ProcessingOptions> options)
 {
     public async Task<JobResponse> UploadAsync(IFormFile file, Caller caller, CancellationToken ct)
     {
-        var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
-        var totalRows = await CountDataRowsAsync(file, extension, ct);
-        var blobKey = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)) + extension;
+        if (file.Length == 0)
+            throw new InvalidFileException("File is empty.");
+        if (file.Length > options.Value.MaxUploadBytes)
+            throw new InvalidFileException("File too large.");
+        if (!FileReader.IsSupported(file.FileName))
+            throw new InvalidFileException($"Only {string.Join(", ", FileReader.Extensions)} files are accepted.");
+
+        var totalRows = await CountRowsAsync(file, ct);
+        var blobKey = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)) + Path.GetExtension(file.FileName).ToLowerInvariant();
 
         await using (var stream = file.OpenReadStream())
-            await blobStorage.PutAsync(blobKey, stream, ct);
+            await storage.SaveAsync(blobKey, stream, ct);
 
         var job = new Job
         {
@@ -32,7 +38,7 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobStorage, IAudit
         };
 
         db.Jobs.Add(job);
-        auditService.Record(AuditAction.FileUploaded, caller.UserId, caller.Username, job.Id,
+        audit.Record(AuditAction.FileUploaded, caller.UserId, caller.Username, job.Id,
             $"{job.OriginalFileName} ({file.Length} bytes, {totalRows} rows)", caller.Ip);
         await db.SaveChangesAsync(ct);
 
@@ -41,7 +47,7 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobStorage, IAudit
 
     public async Task<TransitionResult> StartAsync(Guid id, Caller caller, CancellationToken ct)
     {
-        if (!await ExistsForAsync(id, caller, ct))
+        if (!await ExistsAsync(id, caller, ct))
             return TransitionResult.NotFound;
 
         var affected = await db.Jobs
@@ -54,14 +60,14 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobStorage, IAudit
         if (affected == 0)
             return TransitionResult.Conflict;
 
-        auditService.Record(AuditAction.JobStarted, caller.UserId, caller.Username, id, ip: caller.Ip);
+        audit.Record(AuditAction.JobStarted, caller.UserId, caller.Username, id, ip: caller.Ip);
         await db.SaveChangesAsync(ct);
         return TransitionResult.Accepted;
     }
 
     public async Task<TransitionResult> CancelAsync(Guid id, Caller caller, CancellationToken ct)
     {
-        if (!await ExistsForAsync(id, caller, ct))
+        if (!await ExistsAsync(id, caller, ct))
             return TransitionResult.NotFound;
 
         var cancelledNow = await db.Jobs
@@ -74,7 +80,7 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobStorage, IAudit
 
         if (cancelledNow == 1)
         {
-            auditService.Record(AuditAction.JobCancelled, caller.UserId, caller.Username, id, "cancelled while queued", caller.Ip);
+            audit.Record(AuditAction.JobCancelled, caller.UserId, caller.Username, id, "cancelled while queued", caller.Ip);
             await db.SaveChangesAsync(ct);
             return TransitionResult.Done;
         }
@@ -86,19 +92,17 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobStorage, IAudit
                 .SetProperty(j => j.UpdatedAt, DateTime.UtcNow)
                 .SetProperty(j => j.UpdatedBy, (Guid?)caller.UserId), ct);
 
-        if (requested == 1)
-        {
-            auditService.Record(AuditAction.JobCancelRequested, caller.UserId, caller.Username, id, ip: caller.Ip);
-            await db.SaveChangesAsync(ct);
-            return TransitionResult.Accepted;
-        }
+        if (requested == 0)
+            return TransitionResult.Conflict;
 
-        return TransitionResult.Conflict;
+        audit.Record(AuditAction.JobCancelRequested, caller.UserId, caller.Username, id, ip: caller.Ip);
+        await db.SaveChangesAsync(ct);
+        return TransitionResult.Accepted;
     }
 
     public async Task<TransitionResult> RetryAsync(Guid id, Caller caller, CancellationToken ct)
     {
-        if (!await ExistsForAsync(id, caller, ct))
+        if (!await ExistsAsync(id, caller, ct))
             return TransitionResult.NotFound;
 
         var affected = await db.Jobs
@@ -109,15 +113,13 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobStorage, IAudit
                 .SetProperty(j => j.CancelRequested, false)
                 .SetProperty(j => j.FailureReason, (string?)null)
                 .SetProperty(j => j.CompletedAt, (DateTime?)null)
-                .SetProperty(j => j.LockedBy, (string?)null)
-                .SetProperty(j => j.LockedUntil, (DateTime?)null)
                 .SetProperty(j => j.UpdatedAt, DateTime.UtcNow)
                 .SetProperty(j => j.UpdatedBy, (Guid?)caller.UserId), ct);
 
         if (affected == 0)
             return TransitionResult.Conflict;
 
-        auditService.Record(AuditAction.JobRetried, caller.UserId, caller.Username, id, "resume from checkpoint", caller.Ip);
+        audit.Record(AuditAction.JobRetried, caller.UserId, caller.Username, id, "resume from checkpoint", caller.Ip);
         await db.SaveChangesAsync(ct);
         return TransitionResult.Accepted;
     }
@@ -125,13 +127,8 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobStorage, IAudit
     public async Task<JobResponse?> GetAsync(Guid id, Caller caller, CancellationToken ct)
     {
         var row = await Visible(caller)
-            .AsNoTracking()
             .Where(j => j.Id == id)
-            .Select(j => new
-            {
-                Job = j,
-                Owner = db.Users.Where(u => u.Id == j.OwnerId).Select(u => u.Username).FirstOrDefault()
-            })
+            .Select(j => new { Job = j, Owner = db.Users.Where(u => u.Id == j.OwnerId).Select(u => u.Username).FirstOrDefault() })
             .FirstOrDefaultAsync(ct);
 
         return row is null ? null : ToResponse(row.Job, row.Owner, caller.IsAdmin);
@@ -142,47 +139,47 @@ public sealed class JobService(AppDbContext db, IBlobStorage blobStorage, IAudit
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 200);
 
-        var query = Visible(caller).AsNoTracking();
+        var query = Visible(caller);
         var total = await query.CountAsync(ct);
         var rows = await query
             .OrderByDescending(j => j.CreatedAt)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(j => new
-            {
-                Job = j,
-                Owner = db.Users.Where(u => u.Id == j.OwnerId).Select(u => u.Username).FirstOrDefault()
-            })
+            .Select(j => new { Job = j, Owner = db.Users.Where(u => u.Id == j.OwnerId).Select(u => u.Username).FirstOrDefault() })
             .ToListAsync(ct);
 
-        return new PagedResponse<JobResponse>(
-            rows.Select(r => ToResponse(r.Job, r.Owner, caller.IsAdmin)).ToList(), page, pageSize, total);
+        return new PagedResponse<JobResponse>(rows.Select(r => ToResponse(r.Job, r.Owner, caller.IsAdmin)).ToList(), page, pageSize, total);
     }
 
-    public Task<bool> ExistsForAsync(Guid id, Caller caller, CancellationToken ct) =>
+    public Task<bool> ExistsAsync(Guid id, Caller caller, CancellationToken ct) =>
         Visible(caller).AnyAsync(j => j.Id == id, ct);
 
-    public Task RecordReportDownloadAsync(Guid id, Caller caller, CancellationToken ct)
+    public async Task WriteErrorReportAsync(Guid id, Caller caller, Stream output, CancellationToken ct)
     {
-        auditService.Record(AuditAction.ErrorReportDownloaded, caller.UserId, caller.Username, id, ip: caller.Ip);
-        return db.SaveChangesAsync(ct);
-    }
+        audit.Record(AuditAction.ErrorReportDownloaded, caller.UserId, caller.Username, id, ip: caller.Ip);
+        await db.SaveChangesAsync(ct);
 
-    public IAsyncEnumerable<JobError> StreamErrorsAsync(Guid id, CancellationToken ct) =>
-        db.JobErrors.AsNoTracking().Where(e => e.JobId == id).OrderBy(e => e.RowNumber).AsAsyncEnumerable();
+        await using var writer = new StreamWriter(output);
+        await writer.WriteLineAsync("row_number,reason,raw");
+        var errors = db.JobErrors.AsNoTracking().Where(e => e.JobId == id).OrderBy(e => e.RowNumber).AsAsyncEnumerable();
+        await foreach (var e in errors.WithCancellation(ct))
+            await writer.WriteLineAsync($"{e.RowNumber},{Csv(e.Reason)},{Csv(e.RawLine)}");
+    }
 
     private IQueryable<Job> Visible(Caller caller) =>
-        caller.IsAdmin ? db.Jobs : db.Jobs.Where(j => j.OwnerId == caller.UserId);
+        caller.IsAdmin ? db.Jobs.AsNoTracking() : db.Jobs.AsNoTracking().Where(j => j.OwnerId == caller.UserId);
 
-    private static async Task<int> CountDataRowsAsync(IFormFile file, string extension, CancellationToken ct)
+    private static async Task<int> CountRowsAsync(IFormFile file, CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();
-        using var reader = RowReaderFactory.Open(stream, extension);
-        var rows = -1;
-        while (await reader.ReadAsync(ct) is not null)
+        var rows = 0;
+        await foreach (var _ in FileReader.Rows(stream, file.FileName, ct))
             rows++;
-        return Math.Max(0, rows);
+        return Math.Max(0, rows - 1);
     }
+
+    private static string Csv(string s) =>
+        s.IndexOfAny([',', '"', '\n', '\r']) < 0 ? s : $"\"{s.Replace("\"", "\"\"")}\"";
 
     private static JobResponse ToResponse(Job j, string? ownerUsername, bool includeOwner)
     {

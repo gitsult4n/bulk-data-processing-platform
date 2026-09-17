@@ -1,4 +1,4 @@
-namespace BulkDataProcessingPlatform.Api.Options;
+namespace BulkDataProcessingPlatform.Api.Processing;
 
 public sealed class ProcessingOptions
 {

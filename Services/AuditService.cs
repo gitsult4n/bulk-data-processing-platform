@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BulkDataProcessingPlatform.Api.Services;
 
-public sealed class AuditService(AppDbContext db) : IAuditService
+public sealed class AuditService(AppDbContext db)
 {
     public void Record(AuditAction action, Guid? actorId, string actorName, Guid? jobId, string? details = null, string? ip = null) =>
         db.AuditLogs.Add(new AuditLog
