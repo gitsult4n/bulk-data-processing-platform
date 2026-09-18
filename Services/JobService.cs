@@ -193,7 +193,7 @@ public sealed class JobService(AppDbContext db, FileStorage storage, AuditServic
         int? eta = j.Status == JobStatus.Running && rate > 0 ? (int)((j.TotalRows - processed) / rate) : null;
 
         return new JobResponse(
-            j.Id, j.OriginalFileName, j.Status, j.Attempt, j.TotalRows, processed,
+            j.Id, j.BlobKey, j.Status, j.Attempt, j.TotalRows, processed,
             j.SuccessCount, j.FailureCount, percent, Math.Round(rate, 1), eta, j.CancelRequested, j.FailureReason,
             j.CreatedAt, j.StartedAt, j.CompletedAt,
             includeOwner ? j.OwnerId : null, includeOwner ? ownerUsername : null);
