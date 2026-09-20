@@ -55,7 +55,7 @@ public sealed class JobService(AppDbContext db, FileStorage storage, AuditServic
             .ExecuteUpdateAsync(s => s
                 .SetProperty(j => j.Status, JobStatus.Queued)
                 .SetProperty(j => j.UpdatedAt, DateTime.UtcNow)
-                .SetProperty(j => j.UpdatedBy, (Guid?)caller.UserId), ct);
+                .SetProperty(j => j.UpdatedBy, caller.UserId), ct);
 
         if (affected == 0)
             return TransitionResult.Conflict;
@@ -76,7 +76,7 @@ public sealed class JobService(AppDbContext db, FileStorage storage, AuditServic
                 .SetProperty(j => j.Status, JobStatus.Cancelled)
                 .SetProperty(j => j.CompletedAt, DateTime.UtcNow)
                 .SetProperty(j => j.UpdatedAt, DateTime.UtcNow)
-                .SetProperty(j => j.UpdatedBy, (Guid?)caller.UserId), ct);
+                .SetProperty(j => j.UpdatedBy, caller.UserId), ct);
 
         if (cancelledNow == 1)
         {
@@ -90,7 +90,7 @@ public sealed class JobService(AppDbContext db, FileStorage storage, AuditServic
             .ExecuteUpdateAsync(s => s
                 .SetProperty(j => j.CancelRequested, true)
                 .SetProperty(j => j.UpdatedAt, DateTime.UtcNow)
-                .SetProperty(j => j.UpdatedBy, (Guid?)caller.UserId), ct);
+                .SetProperty(j => j.UpdatedBy, caller.UserId), ct);
 
         if (requested == 0)
             return TransitionResult.Conflict;
@@ -114,7 +114,7 @@ public sealed class JobService(AppDbContext db, FileStorage storage, AuditServic
                 .SetProperty(j => j.FailureReason, (string?)null)
                 .SetProperty(j => j.CompletedAt, (DateTime?)null)
                 .SetProperty(j => j.UpdatedAt, DateTime.UtcNow)
-                .SetProperty(j => j.UpdatedBy, (Guid?)caller.UserId), ct);
+                .SetProperty(j => j.UpdatedBy, caller.UserId), ct);
 
         if (affected == 0)
             return TransitionResult.Conflict;

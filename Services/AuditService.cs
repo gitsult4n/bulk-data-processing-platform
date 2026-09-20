@@ -17,8 +17,7 @@ public sealed class AuditService(AppDbContext db)
             ActorName = actorName,
             JobId = jobId,
             Details = details,
-            IpAddress = ip,
-            At = DateTime.UtcNow
+            IpAddress = ip
         });
 
     public async Task<PagedResponse<AuditLogResponse>> ListAsync(Guid? jobId, Guid? actorId, int page, int pageSize, CancellationToken ct)

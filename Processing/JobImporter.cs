@@ -166,7 +166,7 @@ public sealed class JobImporter(AppDbContext db, FileStorage storage, IOptions<P
             .ExecuteUpdateAsync(s => s
                 .SetProperty(j => j.Status, status)
                 .SetProperty(j => j.FailureReason, reason)
-                .SetProperty(j => j.CompletedAt, finished ? DateTime.UtcNow : (DateTime?)null)
+                .SetProperty(j => j.CompletedAt, finished ? DateTime.UtcNow : null)
                 .SetProperty(j => j.LockedBy, (string?)null)
                 .SetProperty(j => j.LockedUntil, (DateTime?)null)
                 .SetProperty(j => j.UpdatedAt, DateTime.UtcNow));

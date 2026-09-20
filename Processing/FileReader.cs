@@ -59,8 +59,6 @@ public static class FileReader
     {
         null => "",
         double d => d.ToString("0.############", CultureInfo.InvariantCulture),
-        DateTime dt => dt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-        bool b => b ? "true" : "false",
         _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""
     };
 }

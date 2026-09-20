@@ -29,8 +29,7 @@ public sealed class AuthService(
         var user = new User
         {
             Username = username,
-            PasswordHash = string.Empty,
-            Role = Role.User
+            PasswordHash = string.Empty
         };
         user.PasswordHash = hasher.HashPassword(user, request.Password);
         user.CreatedBy = user.Id;
