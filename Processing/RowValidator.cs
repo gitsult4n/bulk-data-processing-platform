@@ -20,7 +20,7 @@ public static partial class RowValidator
         var map = new ColumnMap(
             Find("name", "fullname", "full_name"),
             Find("email"),
-            Find("phone", "phonenumber", "phone_number"),
+            Find("phone", "phonenumber", "phone_number", "mobile"),
             Find("city"),
             names.Length);
 
