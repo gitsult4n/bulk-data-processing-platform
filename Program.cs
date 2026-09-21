@@ -30,7 +30,9 @@ builder.Services.AddScoped<JobImporter>();
 builder.Services.AddHostedService<JobWorker>();
 
 var jwt = builder.Configuration.GetSection("Jwt");
-var signingKey = jwt["Key"] ?? throw new InvalidOperationException("Jwt:Key is not configured.");
+var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(
+    jwt["Key"] ?? throw new InvalidOperationException("Jwt:Key is not configured.")));
+builder.Services.AddSingleton(signingKey);
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
     o.TokenValidationParameters = new TokenValidationParameters
@@ -40,7 +42,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         ValidateAudience = true,
         ValidAudience = jwt["Audience"],
         ValidateLifetime = true,
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey)),
+        IssuerSigningKey = signingKey,
         ClockSkew = TimeSpan.Zero
     });
 

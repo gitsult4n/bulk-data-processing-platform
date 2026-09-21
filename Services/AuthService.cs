@@ -1,6 +1,5 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
 using BulkDataProcessingPlatform.Api.Data;
 using BulkDataProcessingPlatform.Api.Dtos.Auth;
 using BulkDataProcessingPlatform.Api.Entities;
@@ -15,7 +14,8 @@ public sealed class AuthService(
     AppDbContext db,
     IPasswordHasher<User> hasher,
     AuditService auditService,
-    IConfiguration configuration)
+    IConfiguration configuration,
+    SymmetricSecurityKey signingKey)
 {
     private readonly IConfigurationSection _jwt = configuration.GetSection("Jwt");
 
@@ -76,11 +76,6 @@ public sealed class AuthService(
 
     private AuthResponse CreateToken(User user)
     {
-        var key = _jwt["Key"] ?? throw new InvalidOperationException("Jwt:Key is not configured.");
-        var credentials = new SigningCredentials(
-            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)),
-            SecurityAlgorithms.HmacSha256);
-
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
@@ -90,16 +85,14 @@ public sealed class AuthService(
             new(ClaimTypes.Role, user.Role.ToString())
         };
 
-        var expiresAt = DateTime.UtcNow.AddMinutes(int.Parse(_jwt["ExpiryMinutes"] ?? "60"));
-
         var token = new JwtSecurityToken(
             issuer: _jwt["Issuer"],
             audience: _jwt["Audience"],
             claims: claims,
             notBefore: DateTime.UtcNow,
-            expires: expiresAt,
-            signingCredentials: credentials);
+            expires: DateTime.UtcNow.AddMinutes(int.Parse(_jwt["ExpiryMinutes"] ?? "60")),
+            signingCredentials: new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256));
 
-        return new AuthResponse(new JwtSecurityTokenHandler().WriteToken(token), expiresAt);
+        return new AuthResponse(new JwtSecurityTokenHandler().WriteToken(token));
     }
 }
