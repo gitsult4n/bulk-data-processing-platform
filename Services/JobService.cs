@@ -179,8 +179,13 @@ public sealed class JobService(AppDbContext db, FileStorage storage, AuditServic
         return Math.Max(0, rows - 1);
     }
 
-    private static string Csv(string s) =>
-        s.IndexOfAny([',', '"', '\n', '\r']) < 0 ? s : $"\"{s.Replace("\"", "\"\"")}\"";
+    // Spreadsheet apps run cells starting with these as formulas; uploaded rows are untrusted.
+    private static string Csv(string s)
+    {
+        if (s.Length > 0 && "=+-@\t\r".Contains(s[0]))
+            s = "'" + s;
+        return s.IndexOfAny([',', '"', '\n', '\r']) < 0 ? s : $"\"{s.Replace("\"", "\"\"")}\"";
+    }
 
     private static JobResponse ToResponse(Job j, string? ownerUsername, bool includeOwner)
     {
